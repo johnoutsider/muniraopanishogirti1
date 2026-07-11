@@ -1,0 +1,6 @@
+{
+  "name": "Flip4Skills",
+  "description": "A Flipped Classroom platform for high-school EFL students in Uzbekistan, integrating listening, reading, speaking, and writing skills across pre-class, in-class, and post-class stages.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

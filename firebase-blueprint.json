@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "User": {
+      "title": "AppUser",
+      "description": "A user of the application (Teacher or Student)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["teacher", "student"] },
+        "level": { "type": "string", "enum": ["A2", "B1", "B2"] },
+        "classId": { "type": "string" },
+        "group": { "type": "string", "enum": ["treatment", "control"] },
+        "badges": { "type": "array" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["uid", "email", "displayName", "role", "badges", "createdAt"]
+    },
+    "Class": {
+      "title": "Class",
+      "description": "A class managed by a teacher",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "name": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "level": { "type": "string" },
+        "studentIds": { "type": "array" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "teacherId", "name", "joinCode", "studentIds", "createdAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "A learning unit with flipped classroom stages",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "classId": { "type": "string" },
+        "title": { "type": "string" },
+        "topic": { "type": "string" },
+        "level": { "type": "string" },
+        "order": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "learningObjectives": { "type": "array" },
+        "keyVocabulary": { "type": "array" },
+        "preClass": { "type": "array" },
+        "inClass": { "type": "array" },
+        "postClass": { "type": "array" },
+        "unitTest": { "type": "array" },
+        "badgeId": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "teacherId", "title", "level", "order", "status", "learningObjectives", "keyVocabulary", "preClass", "inClass", "postClass", "unitTest", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Student work submission for a task",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "classId": { "type": "string" },
+        "unitId": { "type": "string" },
+        "stage": { "type": "string" },
+        "activityId": { "type": "string" },
+        "type": { "type": "string" },
+        "skill": { "type": "string" },
+        "content": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "selectedAnswers": { "type": "object" },
+        "autoScore": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "teacherScore": { "type": "number" },
+        "rubricScores": { "type": "object" },
+        "feedbackText": { "type": "string" },
+        "feedbackAudioUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["submitted", "graded"] },
+        "createdAt": { "type": "number" },
+        "gradedAt": { "type": "number" },
+        "gradedBy": { "type": "string" }
+      },
+      "required": ["id", "studentId", "classId", "unitId", "stage", "activityId", "type", "maxScore", "status", "createdAt"]
+    },
+    "Diagnostic": {
+      "title": "Diagnostic",
+      "description": "Diagnostic test result",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "type": { "type": "string", "enum": ["pre", "post"] },
+        "perSkillScores": { "type": "object" },
+        "totalScore": { "type": "number" },
+        "assignedLevel": { "type": "string" },
+        "completedAt": { "type": "number" }
+      },
+      "required": ["id", "studentId", "type", "perSkillScores", "totalScore", "completedAt"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles"
+    },
+    "classes/{classId}": {
+      "schema": { "$ref": "#/entities/Class" },
+      "description": "Classrooms"
+    },
+    "units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Learning units"
+    },
+    "submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Student task submissions"
+    },
+    "diagnostics/{diagnosticId}": {
+      "schema": { "$ref": "#/entities/Diagnostic" },
+      "description": "Diagnostic test results"
+    }
+  }
+}
