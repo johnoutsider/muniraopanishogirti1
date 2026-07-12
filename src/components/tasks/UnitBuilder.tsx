@@ -63,13 +63,14 @@ const inputLabels: Record<InputBlockType, string> = {
   image: 'Image',
   audio: 'Audio',
   file: 'File',
+  vocabulary: 'Vocabulary',
 };
 
 const taskLabels: Record<LessonTaskType, string> = {
   mcq: 'MCQ',
   trueFalse: 'True / False',
   shortAnswer: 'Short Answer',
-  longAnswer: 'Long Answer',
+  longAnswer: 'Essay Writing',
   matching: 'Matching',
   gapFill: 'Gap Fill',
 };
@@ -99,8 +100,38 @@ const createInputBlock = (type: InputBlockType, order: number, activityId: strin
   url: type === 'youtube' || type === 'image' || type === 'audio' || type === 'file' ? '' : undefined,
   fileUrl: type === 'file' ? '' : undefined,
   order,
-  metadata: {},
+  metadata: type === 'vocabulary' ? { items: [] } : {},
 });
+
+function moveUnitVocabularyToInputs(unit: Unit | undefined, activities: LessonActivity[]): LessonActivity[] {
+  const vocabulary = unit?.keyVocabulary || [];
+  if (!vocabulary.length) return activities;
+
+  const vocabularyBlock: InputBlock = {
+    id: generateId(),
+    type: 'vocabulary',
+    title: 'Vocabulary',
+    order: 1,
+    metadata: { items: vocabulary },
+  };
+
+  if (!activities.length) {
+    return [{
+      ...createLessonActivity(1),
+      title: 'Vocabulary',
+      inputBlocks: [vocabularyBlock],
+    }];
+  }
+
+  const [firstActivity, ...remainingActivities] = activities;
+  return [{
+    ...firstActivity,
+    inputBlocks: [
+      vocabularyBlock,
+      ...firstActivity.inputBlocks.map((block, index) => ({ ...block, order: index + 2 })),
+    ],
+  }, ...remainingActivities];
+}
 
 const createLessonTask = (type: LessonTaskType, order: number, activityId: string): LessonTask => {
   const base: LessonTask = {
@@ -243,10 +274,10 @@ function convertLegacyInput(activity: Activity, order: number): InputBlock {
   if (activity.type === 'vocabularySet') {
     return {
       id: generateId(),
-      type: 'text',
+      type: 'vocabulary',
       title: activity.title,
-      content: activity.items.map((item) => `${item.word} - ${item.translation}${item.exampleSentence ? `\n${item.exampleSentence}` : ''}`).join('\n\n'),
       order,
+      metadata: { items: activity.items },
     };
   }
   return { id: generateId(), type: 'text', title: activity.title, content: (activity as any).content || activity.instructions || '', order };
@@ -310,24 +341,29 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [dragItem, setDragItem] = useState<{ scope: string; index: number } | null>(null);
 
-  const [unit, setUnit] = useState<Partial<Unit>>(() => ({
-    title: '',
-    topic: '',
-    level: 'A2',
-    status: 'draft',
-    learningObjectives: [''],
-    keyVocabulary: [],
-    preClass: [],
-    inClass: [],
-    postClass: [],
-    unitTest: [],
-    order: 1,
-    ...initialData,
-    activities: migrateLegacyActivities(initialData),
-  }));
+  const [unit, setUnit] = useState<Partial<Unit>>(() => {
+    const activities = moveUnitVocabularyToInputs(initialData, migrateLegacyActivities(initialData));
+    return {
+      title: '',
+      topic: '',
+      level: 'A2',
+      status: 'draft',
+      learningObjectives: [''],
+      preClass: [],
+      inClass: [],
+      postClass: [],
+      unitTest: [],
+      order: 1,
+      ...initialData,
+      keyVocabulary: [],
+      activities,
+    };
+  });
 
   const activities = useMemo(() => [...(unit.activities || [])].sort((a, b) => a.order - b.order), [unit.activities]);
-  const selectedActivity = activities.find((activity) => activity.id === selectedActivityId) || activities[0] || null;
+  const learningActivities = activities.filter((activity) => activity.stage !== 'unitTest');
+  const unitTestActivity = activities.find((activity) => activity.stage === 'unitTest');
+  const selectedActivity = learningActivities.find((activity) => activity.id === selectedActivityId) || learningActivities[0] || null;
 
   const setActivities = (nextActivities: LessonActivity[]) => {
     setUnit({
@@ -393,7 +429,7 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
   };
 
   const addActivity = () => {
-    const activity = createLessonActivity(activities.length + 1, activities.at(-1)?.stage || 'preClass');
+    const activity = createLessonActivity(learningActivities.length + 1, learningActivities.at(-1)?.stage || 'preClass');
     setActivities([...activities, activity]);
     setSelectedActivityId(activity.id);
   };
@@ -440,6 +476,11 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
     }));
   };
 
+  const createUnitTest = () => {
+    const test = { ...createLessonActivity(activities.length + 1, 'unitTest'), title: 'Unit Test', description: 'Complete every question, then submit the whole test.' };
+    setActivities([...activities, test]);
+  };
+
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-20">
       <div className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/95 py-4 backdrop-blur">
@@ -467,7 +508,7 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
         <TabsList className="grid h-12 w-full grid-cols-4">
           <TabsTrigger value="builder">Activities</TabsTrigger>
           <TabsTrigger value="info">Unit Info</TabsTrigger>
-          <TabsTrigger value="vocab">Vocabulary</TabsTrigger>
+          <TabsTrigger value="test">Unit Test</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
 
@@ -479,7 +520,7 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
                 <CardDescription>Drag activities to reorder them.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {activities.map((activity, index) => (
+                {learningActivities.map((activity, index) => (
                   <button
                     key={activity.id}
                     draggable
@@ -555,12 +596,28 @@ export function UnitBuilder({ initialData }: UnitBuilderProps) {
           <UnitInfo unit={unit} setUnit={setUnit} />
         </TabsContent>
 
-        <TabsContent value="vocab">
-          <VocabEditor vocab={unit.keyVocabulary || []} onChange={(keyVocabulary) => setUnit({ ...unit, keyVocabulary })} />
+        <TabsContent value="test">
+          <UnitTestEditor
+            activity={unitTestActivity}
+            onCreate={createUnitTest}
+            onUpdate={(data) => unitTestActivity && updateActivity(unitTestActivity.id, (activity) => ({ ...activity, ...data, updatedAt: Date.now() }))}
+            onAddTask={(type) => unitTestActivity && updateActivity(unitTestActivity.id, (activity) => ({
+              ...activity,
+              tasks: [...activity.tasks, createLessonTask(type, activity.tasks.length + 1, activity.id)],
+            }))}
+            onUpdateTask={(taskId, data) => unitTestActivity && updateActivity(unitTestActivity.id, (activity) => ({
+              ...activity,
+              tasks: activity.tasks.map((task) => task.id === taskId ? { ...task, ...data, attemptsAllowed: 1 as const } : task),
+            }))}
+            onRemoveTask={(taskId) => unitTestActivity && updateActivity(unitTestActivity.id, (activity) => ({
+              ...activity,
+              tasks: activity.tasks.filter((task) => task.id !== taskId),
+            }))}
+          />
         </TabsContent>
 
         <TabsContent value="preview">
-          <Preview activities={activities} />
+          <Preview unit={unit} activities={activities} />
         </TabsContent>
       </Tabs>
     </div>
@@ -644,6 +701,97 @@ function UnitInfo({ unit, setUnit }: { unit: Partial<Unit>; setUnit: (unit: Part
           <Button variant="outline" size="sm" onClick={() => setUnit({ ...unit, learningObjectives: [...(unit.learningObjectives || []), ''] })}>
             <Plus className="mr-2 h-4 w-4" /> Add Objective
           </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function UnitTestEditor({
+  activity,
+  onCreate,
+  onUpdate,
+  onAddTask,
+  onUpdateTask,
+  onRemoveTask,
+}: {
+  activity?: LessonActivity;
+  onCreate: () => void;
+  onUpdate: (data: Partial<LessonActivity>) => void;
+  onAddTask: (type: 'mcq' | 'trueFalse' | 'shortAnswer') => void;
+  onUpdateTask: (taskId: string, data: Partial<LessonTask>) => void;
+  onRemoveTask: (taskId: string) => void;
+}) {
+  if (!activity) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Unit Test</CardTitle>
+          <CardDescription>Create one final test containing MCQ, True / False, and Short Answer questions.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button onClick={onCreate}><Plus className="mr-2 h-4 w-4" /> Create Unit Test</Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Unit Test Settings</CardTitle>
+          <CardDescription>Students must answer every question before they can submit the full test.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-[1fr_180px]">
+          <div className="space-y-2">
+            <Label>Test Title</Label>
+            <Input value={activity.title} onChange={(event) => onUpdate({ title: event.target.value })} />
+          </div>
+          <div className="space-y-2">
+            <Label>Status</Label>
+            <Select value={activity.status} onValueChange={(status) => onUpdate({ status: status as PublishStatus })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="published">Published</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2 md:col-span-2">
+            <Label>Instructions</Label>
+            <Textarea value={activity.description || ''} onChange={(event) => onUpdate({ description: event.target.value })} />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Test Questions</CardTitle>
+          <CardDescription>All questions are submitted together once.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {[...activity.tasks].sort((a, b) => a.order - b.order).map((task) => (
+            <TaskEditor
+              key={task.id}
+              task={task}
+              inputBlocks={[]}
+              hideInputLink
+              draggableProps={{}}
+              onUpdate={(data) => onUpdateTask(task.id, data)}
+              onRemove={() => onRemoveTask(task.id)}
+            />
+          ))}
+          <div className="grid gap-2 md:grid-cols-3">
+            {(['mcq', 'trueFalse', 'shortAnswer'] as const).map((type) => (
+              <Button key={type} variant="outline" onClick={() => onAddTask(type)}>
+                {type === 'mcq' && <ListTodo className="mr-2 h-4 w-4" />}
+                {type === 'trueFalse' && <CheckCircle className="mr-2 h-4 w-4" />}
+                {type === 'shortAnswer' && <Type className="mr-2 h-4 w-4" />}
+                {taskLabels[type]}
+              </Button>
+            ))}
+          </div>
         </CardContent>
       </Card>
     </div>
@@ -743,14 +891,15 @@ function ActivityEditor({
               onRemove={() => onRemoveInput(block.id)}
             />
           ))}
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-            {(['youtube', 'text', 'image', 'audio', 'file'] as InputBlockType[]).map((type) => (
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+            {(['youtube', 'text', 'image', 'audio', 'file', 'vocabulary'] as InputBlockType[]).map((type) => (
               <Button key={type} variant="outline" onClick={() => onAddInput(type)}>
                 {type === 'youtube' && <Video className="mr-2 h-4 w-4" />}
                 {type === 'text' && <FileText className="mr-2 h-4 w-4" />}
                 {type === 'image' && <ImageIcon className="mr-2 h-4 w-4" />}
                 {type === 'audio' && <Headphones className="mr-2 h-4 w-4" />}
                 {type === 'file' && <LinkIcon className="mr-2 h-4 w-4" />}
+                {type === 'vocabulary' && <BookOpen className="mr-2 h-4 w-4" />}
                 {inputLabels[type]}
               </Button>
             ))}
@@ -820,7 +969,12 @@ function InputBlockEditor({
         </Button>
       </div>
 
-      {block.type === 'text' ? (
+      {block.type === 'vocabulary' ? (
+        <VocabularyInputEditor
+          items={(block.metadata?.items as VocabItem[] | undefined) || []}
+          onChange={(items) => onUpdate({ metadata: { ...block.metadata, items } })}
+        />
+      ) : block.type === 'text' ? (
         <Textarea className="min-h-32" value={block.content || ''} onChange={(event) => onUpdate({ content: event.target.value })} />
       ) : (
         <div className="space-y-2">
@@ -833,15 +987,55 @@ function InputBlockEditor({
   );
 }
 
+function VocabularyInputEditor({ items, onChange }: { items: VocabItem[]; onChange: (items: VocabItem[]) => void }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Add the vocabulary students should review in this activity.</p>
+      {items.map((item, index) => (
+        <div key={item.id} className="grid gap-3 rounded-md border p-4 md:grid-cols-[1fr_1fr_auto]">
+          <Input placeholder="Word" value={item.word} onChange={(event) => {
+            const next = [...items];
+            next[index] = { ...item, word: event.target.value };
+            onChange(next);
+          }} />
+          <Input placeholder="Translation" value={item.translation} onChange={(event) => {
+            const next = [...items];
+            next[index] = { ...item, translation: event.target.value };
+            onChange(next);
+          }} />
+          <Button variant="ghost" size="icon" className="text-destructive" onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+          <Textarea
+            className="md:col-span-3"
+            placeholder="Example sentence (optional)"
+            value={item.exampleSentence || ''}
+            onChange={(event) => {
+              const next = [...items];
+              next[index] = { ...item, exampleSentence: event.target.value };
+              onChange(next);
+            }}
+          />
+        </div>
+      ))}
+      <Button variant="outline" size="sm" onClick={() => onChange([...items, { id: generateId(), word: '', translation: '' }])}>
+        <Plus className="mr-2 h-4 w-4" /> Add Word
+      </Button>
+    </div>
+  );
+}
+
 function TaskEditor({
   task,
   inputBlocks,
+  hideInputLink = false,
   draggableProps,
   onUpdate,
   onRemove,
 }: {
   task: LessonTask;
   inputBlocks: InputBlock[];
+  hideInputLink?: boolean;
   draggableProps: React.HTMLAttributes<HTMLDivElement>;
   onUpdate: (data: Partial<LessonTask>) => void;
   onRemove: () => void;
@@ -861,8 +1055,8 @@ function TaskEditor({
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-[1fr_180px_180px]">
-        <div className="space-y-2">
+      <div className={cn('grid gap-4', hideInputLink ? 'md:grid-cols-2' : 'md:grid-cols-[1fr_180px_180px]')}>
+        {!hideInputLink && <div className="space-y-2">
           <Label>Linked Input</Label>
           <Select value={task.inputBlockId || 'none'} onValueChange={(value) => onUpdate({ inputBlockId: value === 'none' ? null : value })}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -873,7 +1067,7 @@ function TaskEditor({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
         <div className="space-y-2">
           <Label>Feedback</Label>
           <Select value={task.feedbackMode} onValueChange={(feedbackMode) => onUpdate({ feedbackMode: feedbackMode as FeedbackMode })}>
@@ -1064,46 +1258,71 @@ function VocabEditor({ vocab, onChange }: { vocab: VocabItem[]; onChange: (vocab
   );
 }
 
-function Preview({ activities }: { activities: LessonActivity[] }) {
+function Preview({ unit, activities }: { unit: Partial<Unit>; activities: LessonActivity[] }) {
   const publishedActivities = activities.filter((activity) => activity.status === 'published');
   const visibleActivities = publishedActivities.length ? publishedActivities : activities;
+  const learningActivities = visibleActivities.filter((activity) => activity.stage !== 'unitTest');
+  const unitTest = visibleActivities.find((activity) => activity.stage === 'unitTest');
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      {sortableStages.map((stage) => {
-        const stageActivities = visibleActivities.filter((activity) => (activity.stage || 'preClass') === stage);
-        if (stageActivities.length === 0) return null;
-        return (
-          <div key={stage} className="space-y-4">
-            <h2 className="text-lg font-bold">{stageLabels[stage]}</h2>
-            {stageActivities.map((activity) => (
-        <Card key={activity.id}>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>{activity.title}</CardTitle>
-              <Badge variant={activity.status === 'published' ? 'secondary' : 'outline'}>{activity.status}</Badge>
-            </div>
-            {activity.description && <CardDescription>{activity.description}</CardDescription>}
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {[...activity.inputBlocks].sort((a, b) => a.order - b.order).map((block) => (
-              <div key={block.id} className="rounded-md border bg-muted/20 p-4">
-                <p className="text-xs font-bold uppercase text-muted-foreground">{inputLabels[block.type]}</p>
-                <p className="font-medium">{block.title}</p>
-                {block.content && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{block.content}</p>}
-              </div>
-            ))}
-            {[...activity.tasks].sort((a, b) => a.order - b.order).map((task) => (
-              <div key={task.id} className="rounded-md border p-4">
-                <p className="text-xs font-bold uppercase text-muted-foreground">{taskLabels[task.type]}</p>
-                <p className="font-medium">{task.question || task.title}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-            ))}
+    <div className="mx-auto max-w-4xl space-y-8 pb-20">
+      <div className="border-b bg-background py-4">
+        <div className="flex items-center justify-between gap-4">
+          <Button variant="ghost" disabled><ArrowLeft className="mr-2 h-4 w-4" /> Back to Units</Button>
+          <Badge variant="outline">0/{learningActivities.flatMap((activity) => activity.tasks).length} tasks completed</Badge>
+        </div>
+        <div className="mt-4 space-y-2">
+          <div className="flex items-end justify-between gap-4">
+            <div><h1 className="text-2xl font-bold tracking-tight">{unit.title || 'Unit title'}</h1>{unit.topic && <p className="text-sm text-muted-foreground">{unit.topic}</p>}</div>
+            <span className="text-sm font-semibold text-primary">0%</span>
           </div>
-        );
-      })}
+          <div className="h-2 rounded-full bg-muted" />
+        </div>
+      </div>
+
+      {learningActivities.map((activity, activityIndex) => (
+        <section key={activity.id} className="space-y-5">
+          <div className="space-y-1">
+            <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{stageLabels[activity.stage as ActivityStage] || 'Activity'} - Activity {activityIndex + 1}</p>
+            <h2 className="text-2xl font-bold">{activity.title}</h2>
+            {activity.description && <p className="text-muted-foreground">{activity.description}</p>}
+          </div>
+          {[...activity.inputBlocks].sort((a, b) => a.order - b.order).map((block) => <StudentInputPreview key={block.id} block={block} />)}
+          {[...activity.tasks].sort((a, b) => a.order - b.order).map((task, taskIndex) => <StudentTaskPreview key={task.id} task={task} taskNumber={taskIndex + 1} />)}
+        </section>
+      ))}
+
+      {unitTest && <StudentUnitTestPreview activity={unitTest} />}
     </div>
   );
+}
+
+function StudentInputPreview({ block }: { block: InputBlock }) {
+  const embedUrl = block.url?.replace('watch?v=', 'embed/').replace('youtu.be/', 'www.youtube.com/embed/');
+  const vocabulary = (block.metadata?.items as VocabItem[] | undefined) || [];
+  return <Card className="overflow-hidden"><CardHeader className="pb-3"><div className="flex items-center gap-2"><Badge variant="outline">{inputLabels[block.type]}</Badge><CardTitle className="text-lg">{block.title || inputLabels[block.type]}</CardTitle></div></CardHeader><CardContent className="space-y-4">
+    {block.type === 'youtube' && block.url && <div className="aspect-video overflow-hidden rounded-md bg-black"><iframe className="h-full w-full" src={embedUrl} title={block.title} allowFullScreen /></div>}
+    {block.type === 'image' && block.url && <img src={block.url} alt={block.title} className="max-h-[520px] w-full rounded-md object-contain" />}
+    {block.type === 'audio' && block.url && <audio controls className="w-full" src={block.url} />}
+    {block.type === 'file' && (block.url || block.fileUrl) && <Button variant="outline" disabled><LinkIcon className="mr-2 h-4 w-4" /> Open resource</Button>}
+    {block.type === 'vocabulary' && <div className="grid gap-3 sm:grid-cols-2">{vocabulary.map((item) => <div key={item.id} className="rounded-md border bg-muted/30 p-4"><div className="flex justify-between gap-3"><p className="font-semibold">{item.word}</p><p className="text-sm text-muted-foreground">{item.translation}</p></div>{item.exampleSentence && <p className="mt-2 text-sm text-muted-foreground">{item.exampleSentence}</p>}</div>)}</div>}
+    {block.content && <div className="whitespace-pre-wrap rounded-md bg-muted/30 p-4 leading-relaxed">{block.content}</div>}
+  </CardContent></Card>;
+}
+
+function StudentTaskPreview({ task, taskNumber }: { task: LessonTask; taskNumber: number }) {
+  return <Card><CardHeader className="pb-4"><div className="mb-2 flex flex-wrap items-center gap-2"><Badge variant="outline">Task {taskNumber}</Badge><Badge variant="secondary">{taskLabels[task.type]}</Badge><Badge variant="outline">{task.points} pts</Badge></div><CardTitle className="text-lg">{task.question || task.title}</CardTitle>{task.instruction && <CardDescription className="mt-2">{task.instruction}</CardDescription>}</CardHeader><CardContent className="space-y-3">
+    {task.type === 'mcq' && (task.options || []).map((option) => <label key={option.id} className="flex items-center gap-3 rounded-md border p-3"><input type="radio" disabled name={`preview-${task.id}`} /><span>{option.label}</span></label>)}
+    {task.type === 'trueFalse' && (task.statements || []).map((statement, index) => <div key={statement.id} className="rounded-md border p-3"><p className="mb-3 font-medium">{index + 1}. {statement.statement}</p><div className="flex gap-4"><label><input type="radio" disabled name={`${statement.id}-preview`} /> True</label><label><input type="radio" disabled name={`${statement.id}-preview`} /> False</label></div></div>)}
+    {(task.type === 'shortAnswer' || task.type === 'longAnswer') && <Textarea disabled className={task.type === 'longAnswer' ? 'min-h-48' : 'min-h-28'} placeholder="Type your answer here..." />}
+    {task.type === 'matching' && (task.pairs || []).map((pair, index) => <div key={pair.id} className="grid gap-3 rounded-md border p-3 md:grid-cols-[1fr_240px]"><p>{index + 1}. {pair.left}</p><select disabled className="h-10 rounded-md border bg-background px-3"><option>Choose match...</option></select></div>)}
+    {task.type === 'gapFill' && <div className="rounded-md border p-4">{task.textWithGaps || 'Text with gaps'}</div>}
+    <Button className="w-full" disabled>Submit once</Button>
+  </CardContent></Card>;
+}
+
+function StudentUnitTestPreview({ activity }: { activity: LessonActivity }) {
+  return <Card className="border-primary/30"><CardHeader><Badge variant="secondary" className="mb-2 w-fit">Unit Test</Badge><CardTitle>{activity.title || 'Unit Test'}</CardTitle><CardDescription className="mt-2">{activity.description || 'Answer every question before submitting the complete test.'}</CardDescription></CardHeader><CardContent className="space-y-6">
+    {[...activity.tasks].sort((a, b) => a.order - b.order).map((task, index) => <StudentTaskPreview key={task.id} task={task} taskNumber={index + 1} />)}
+    <Button className="w-full" size="lg" disabled>Submit Unit Test</Button>
+  </CardContent></Card>;
 }
