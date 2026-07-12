@@ -4,7 +4,7 @@ export type Skill = 'listening' | 'reading' | 'speaking' | 'writing' | 'integrat
 export type Stage = 'preClass' | 'inClass' | 'postClass';
 export type ExperimentGroup = 'treatment' | 'control';
 export type PublishStatus = 'draft' | 'published';
-export type InputBlockType = 'youtube' | 'text' | 'image' | 'audio' | 'file';
+export type InputBlockType = 'youtube' | 'text' | 'image' | 'audio' | 'file' | 'vocabulary';
 export type LessonTaskType =
   | 'mcq'
   | 'trueFalse'

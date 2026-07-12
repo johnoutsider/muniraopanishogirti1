@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   CheckCircle2,
   FileText,
@@ -20,11 +21,13 @@ import {
   Activity,
   FeedbackMode,
   InputBlock,
+  InputBlockType,
   LessonActivity,
   LessonTask,
   LessonTaskType,
   Submission,
   Unit,
+  VocabItem,
 } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -38,19 +41,20 @@ import { Textarea } from '@/components/ui/textarea';
 
 const normalizeAnswer = (value: unknown) => String(value ?? '').trim().toLowerCase();
 
-const inputLabels = {
+const inputLabels: Record<InputBlockType, string> = {
   youtube: 'Video',
   text: 'Text',
   image: 'Image',
   audio: 'Listening',
   file: 'Resource',
+  vocabulary: 'Vocabulary',
 };
 
 const taskLabels: Record<LessonTaskType, string> = {
   mcq: 'Multiple Choice',
   trueFalse: 'True / False',
   shortAnswer: 'Short Answer',
-  longAnswer: 'Long Answer',
+  longAnswer: 'Essay Writing',
   matching: 'Matching',
   gapFill: 'Gap Fill',
 };
@@ -66,7 +70,9 @@ export function UnitPlayer({ unit }: UnitPlayerProps) {
   const [loading, setLoading] = useState(true);
 
   const activities = useMemo(() => getVisibleActivities(unit), [unit]);
-  const tasks = activities.flatMap((activity) => activity.tasks || []);
+  const learningActivities = activities.filter((activity) => activity.stage !== 'unitTest');
+  const unitTestActivity = activities.find((activity) => activity.stage === 'unitTest');
+  const tasks = learningActivities.flatMap((activity) => activity.tasks || []);
   const completedCount = tasks.filter((task) => submissions[task.id]).length;
   const progress = tasks.length ? (completedCount / tasks.length) * 100 : 0;
 
@@ -132,6 +138,41 @@ export function UnitPlayer({ unit }: UnitPlayerProps) {
     }
   };
 
+  const saveUnitTest = async (activity: LessonActivity, answers: Record<string, any>) => {
+    if (!user || !unit.id) return;
+
+    try {
+      const saved = await Promise.all(activity.tasks.map(async (task) => {
+        const answer = answers[task.id];
+        const result = gradeTask(task, answer);
+        const submissionData: Omit<Submission, 'id'> = {
+          studentId: user.uid,
+          classId: profile?.classId || '',
+          unitId: unit.id,
+          stage: 'unitTest',
+          activityId: activity.id,
+          taskId: task.id,
+          type: task.type as any,
+          skill: null,
+          selectedAnswers: typeof answer === 'object' ? answer : undefined,
+          content: typeof answer === 'string' ? answer : undefined,
+          autoScore: result.autoScore,
+          maxScore: task.points,
+          teacherScore: null,
+          status: task.feedbackMode === 'teacher_review' ? 'needs_review' : 'submitted',
+          feedbackMode: task.feedbackMode,
+          isCorrect: result.isCorrect,
+          createdAt: Date.now(),
+        };
+        const docRef = await addDoc(collection(db, 'submissions'), submissionData);
+        return [task.id, { id: docRef.id, ...submissionData } as Submission] as const;
+      }));
+      setSubmissions((current) => ({ ...current, ...Object.fromEntries(saved) }));
+    } catch (error) {
+      console.error('Error submitting unit test:', error);
+    }
+  };
+
   if (loading) {
     return <div className="flex justify-center py-12"><div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" /></div>;
   }
@@ -158,7 +199,7 @@ export function UnitPlayer({ unit }: UnitPlayerProps) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-20">
-      <div className="sticky top-0 z-20 border-b bg-background/95 py-4 backdrop-blur">
+      <div className="relative z-10 border-b bg-background py-4">
         <div className="flex items-center justify-between gap-4">
           <Button variant="ghost" onClick={() => router.push('/student/units')}>
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Units
@@ -177,7 +218,7 @@ export function UnitPlayer({ unit }: UnitPlayerProps) {
         </div>
       </div>
 
-      {activities.map((activity, activityIndex) => (
+      {learningActivities.map((activity, activityIndex) => (
         <section key={activity.id} className="scroll-mt-28 space-y-5">
           <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
@@ -203,6 +244,14 @@ export function UnitPlayer({ unit }: UnitPlayerProps) {
           ))}
         </section>
       ))}
+
+      {unitTestActivity && unitTestActivity.tasks.length > 0 && (
+        <UnitTestPlayer
+          activity={unitTestActivity}
+          submissions={submissions}
+          onSubmit={(answers) => saveUnitTest(unitTestActivity, answers)}
+        />
+      )}
     </div>
   );
 }
@@ -233,6 +282,7 @@ function InputBlockRenderer({ block }: { block: InputBlock }) {
           {block.type === 'image' && <ImageIcon className="h-4 w-4 text-primary" />}
           {block.type === 'audio' && <Headphones className="h-4 w-4 text-primary" />}
           {block.type === 'file' && <LinkIcon className="h-4 w-4 text-primary" />}
+          {block.type === 'vocabulary' && <BookOpen className="h-4 w-4 text-primary" />}
           <CardTitle className="text-lg">{block.title || inputLabels[block.type]}</CardTitle>
         </div>
       </CardHeader>
@@ -261,9 +311,125 @@ function InputBlockRenderer({ block }: { block: InputBlock }) {
             <LinkIcon className="h-4 w-4" /> Open resource
           </a>
         )}
+        {block.type === 'vocabulary' && <VocabularyRenderer items={(block.metadata?.items as VocabItem[] | undefined) || []} />}
         {block.content && <div className="whitespace-pre-wrap rounded-md bg-muted/30 p-4 leading-relaxed">{block.content}</div>}
       </CardContent>
     </Card>
+  );
+}
+
+function UnitTestPlayer({
+  activity,
+  submissions,
+  onSubmit,
+}: {
+  activity: LessonActivity;
+  submissions: Record<string, Submission>;
+  onSubmit: (answers: Record<string, any>) => Promise<void>;
+}) {
+  const tasks = [...activity.tasks].sort((a, b) => a.order - b.order);
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const submitted = tasks.some((task) => submissions[task.id]);
+  const allAnswered = tasks.every((task) => hasAnswer(task, answers[task.id]));
+
+  const submit = async () => {
+    if (!allAnswered || submitting) return;
+    setSubmitting(true);
+    await onSubmit(answers);
+    setSubmitting(false);
+  };
+
+  return (
+    <Card className="border-primary/30">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <Badge variant="secondary" className="mb-2">Unit Test</Badge>
+            <CardTitle>{activity.title || 'Unit Test'}</CardTitle>
+            <CardDescription className="mt-2">{activity.description || 'Answer every question before submitting the complete test.'}</CardDescription>
+          </div>
+          <Badge variant="outline">{tasks.length} questions</Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {tasks.map((task, index) => (
+          <div key={task.id} className="rounded-lg border p-4">
+            <div className="mb-4">
+              <p className="text-sm font-semibold text-muted-foreground">Question {index + 1} · {taskLabels[task.type]}</p>
+              <p className="mt-1 font-medium">{task.question || task.title}</p>
+              {task.instruction && <p className="mt-1 text-sm text-muted-foreground">{task.instruction}</p>}
+            </div>
+
+            {task.type === 'mcq' && (
+              <RadioGroup value={String(answers[task.id] || '')} disabled={submitted} onValueChange={(value) => setAnswers((current) => ({ ...current, [task.id]: value }))}>
+                <div className="space-y-2">
+                  {(task.options || []).sort((a, b) => a.order - b.order).map((option) => (
+                    <div key={option.id} className="flex items-center gap-3 rounded-md border p-3">
+                      <RadioGroupItem id={`unit-test-${task.id}-${option.id}`} value={option.value} />
+                      <Label htmlFor={`unit-test-${task.id}-${option.id}`} className="flex-1 cursor-pointer">{option.label}</Label>
+                    </div>
+                  ))}
+                </div>
+              </RadioGroup>
+            )}
+
+            {task.type === 'trueFalse' && (
+              <div className="space-y-4">
+                {(task.statements || []).sort((a, b) => a.order - b.order).map((statement, statementIndex) => (
+                  <div key={statement.id} className="rounded-md border p-3">
+                    <p className="mb-3 text-sm font-medium">{statementIndex + 1}. {statement.statement}</p>
+                    <RadioGroup value={answers[task.id]?.[statement.id] || ''} disabled={submitted} onValueChange={(value) => setAnswers((current) => ({ ...current, [task.id]: { ...current[task.id], [statement.id]: value } }))} className="flex gap-4">
+                      <div className="flex items-center gap-2"><RadioGroupItem value="true" id={`unit-test-${statement.id}-true`} /><Label htmlFor={`unit-test-${statement.id}-true`}>True</Label></div>
+                      <div className="flex items-center gap-2"><RadioGroupItem value="false" id={`unit-test-${statement.id}-false`} /><Label htmlFor={`unit-test-${statement.id}-false`}>False</Label></div>
+                    </RadioGroup>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {task.type === 'shortAnswer' && (
+              <Textarea
+                className="min-h-28"
+                disabled={submitted}
+                value={answers[task.id] || ''}
+                onChange={(event) => setAnswers((current) => ({ ...current, [task.id]: event.target.value }))}
+                placeholder="Type your answer here..."
+              />
+            )}
+          </div>
+        ))}
+
+        {submitted ? (
+          <div className="rounded-md border bg-green-50 p-4 text-sm font-medium text-green-800">Your unit test has been submitted.</div>
+        ) : (
+          <div className="space-y-2">
+            <Button className="w-full" size="lg" onClick={submit} disabled={!allAnswered || submitting}>
+              {submitting ? 'Submitting Unit Test...' : 'Submit Unit Test'}
+            </Button>
+            {!allAnswered && <p className="text-center text-sm text-muted-foreground">Answer every question to enable submission.</p>}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function VocabularyRenderer({ items }: { items: VocabItem[] }) {
+  if (!items.length) return <p className="text-sm text-muted-foreground">No vocabulary has been added yet.</p>;
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {items.map((item) => (
+        <div key={item.id} className="rounded-md border bg-muted/30 p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="font-semibold">{item.word}</p>
+            {item.translation && <p className="text-sm text-muted-foreground">{item.translation}</p>}
+          </div>
+          {item.exampleSentence && <p className="mt-2 text-sm text-muted-foreground">{item.exampleSentence}</p>}
+        </div>
+      ))}
+    </div>
   );
 }
 

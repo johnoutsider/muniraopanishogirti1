@@ -165,7 +165,7 @@ export default function StudentDashboard() {
         <div className="bg-primary/10 p-6 rounded-full mb-6 animate-bounce">
           <CheckCircle2 className="w-16 h-16 text-primary" />
         </div>
-        <h2 className="text-3xl font-bold mb-2 text-[#2D332D]">Xush kelibsiz!</h2>
+        <h2 className="text-3xl font-bold mb-2 text-[#2D332D]">Welcome!</h2>
         <p className="text-lg text-muted-foreground mb-8">You have successfully joined the class. Your learning journey begins now.</p>
         <Button size="lg" className="px-12 h-14 text-lg font-bold rounded-xl shadow-lg" onClick={() => window.location.reload()}>
           Enter Dashboard
@@ -178,7 +178,7 @@ export default function StudentDashboard() {
     <div className="space-y-8">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#2D332D]">Assalomu alaykum, {profile?.displayName}!</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-[#2D332D]">Hello, {profile?.displayName}!</h1>
           <p className="text-muted-foreground mt-1 text-lg">
             Welcome to your flipped classroom journey.
           </p>
