@@ -17,7 +17,7 @@ EHM uchun dastur (veb-ilova)
 
 ## 3. Huquq egasi (egalari)
 
-- F.I.Sh. / tashkilot nomi: `[ ]`
+- F.I.Sh.: Turopova Firuza Murodqobil qizi
 - JShShIR / STIR: `[ ]`
 - Manzil: `[ ]`
 
@@ -25,8 +25,7 @@ EHM uchun dastur (veb-ilova)
 
 | № | F.I.Sh. | JShShIR | Manzil | Ijodiy hissasi |
 |---|---------|---------|--------|----------------|
-| 1 | `[Munira ... ]` | `[ ]` | `[ ]` | Metodik konsepsiya, o'quv mazmuni tuzilmasi, dasturni loyihalash |
-| 2 | `[ ]` | `[ ]` | `[ ]` | Dasturiy ta'minotni ishlab chiqish |
+| 1 | Turopova Firuza Murodqobil qizi | `[ ]` | `[ ]` | Metodik konsepsiya, loyihalash va dasturiy ta‘minotni ishlab chiqish (yagona muallif) |
 
 ## 5. Yaratilgan sana
 
