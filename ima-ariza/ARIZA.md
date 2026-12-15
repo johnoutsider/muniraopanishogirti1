@@ -42,7 +42,7 @@ Kross-platformali veb-ilova: Windows, macOS, Linux, Android, iOS operatsion tizi
 
 ## 8. Dastur hajmi
 
-Manba kodi: 60 ta fayl, ~6 650 qator, ~356 KB (TypeScript/TSX).
+Manba kodi: 48 ta fayl, ~6 650 qator, ~356 KB (TypeScript/TSX).
 
 ## 9. Referat (annotatsiya) — ariza maydoniga to'g'ridan-to'g'ri qo'yish uchun
 
